@@ -13,6 +13,8 @@
 # installed by an earlier run).
 # It also asks for a Gemini API key (once) and runs the AI chat backend as the dad-trader-chat service on
 # 127.0.0.1:8001; the web server passes /chat to it behind the same password login.
+# Newsletters: once you save Dad's InvestorPlace login cookie with deploy/set-cookie.sh, every refresh also reads
+# the four InvestorPlace portfolios and alerts.
 # Safe to re-run: it updates the code and keeps the existing database settings, passwords and key.
 set -euo pipefail
 
@@ -86,6 +88,9 @@ if [[ -f $KEY ]]; then
   python -m trader sync --key $KEY || echo "WARN: Google Sheets sync failed; using the last synced positions"
 fi
 python -m trader prices --yahoo || echo "WARN: live prices failed; using the last stored prices"
+if [[ -f $KEY_DIR/investorplace.cookie ]]; then
+  python -m trader newsletters --cookie-file $KEY_DIR/investorplace.cookie || echo "WARN: newsletters not refreshed; the page shows the last ones it read"
+fi
 python -m trader rungs || exit 1
 sudo cp "out/rung-sheet-\$(date +%F).html" $WEBROOT/index.html
 sudo cp "out/orders-\$(date +%F).csv" $WEBROOT/orders.csv
@@ -211,6 +216,7 @@ if [[ -n "$HTTPS_EMAIL" ]]; then
 fi
 
 say "Done"
+[[ -f $KEY_DIR/investorplace.cookie ]] || echo "Newsletters aren't connected yet: run bash $APP/deploy/set-cookie.sh (see README)."
 echo "Rung sheet: http${HTTPS_EMAIL:+s}://$DOMAIN  (users: dad, jeff)"
 echo "Refresh by hand any time: $APP/publish.sh     Log: $APP/out/cron.log"
 echo "AI chat backend: sudo systemctl status dad-trader-chat     Log: journalctl -u dad-trader-chat"

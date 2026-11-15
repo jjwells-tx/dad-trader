@@ -54,7 +54,8 @@ def make_handler(db_path, rounding="nearest", ask=chat.ask):
             path = urlsplit(self.path).path
             if path in ("/", "/index.html"):
                 plans = report.build_plan(db_path, rounding=rounding)
-                self._send(200, report.render_html(plans, date.today().isoformat(), rounding, report.positions_info(db_path)),
+                self._send(200, report.render_html(plans, date.today().isoformat(), rounding, report.positions_info(db_path),
+                                                      report.newsletter_review(db_path)),
                            "text/html; charset=utf-8")
             elif path == "/healthz":
                 self._send(200, "ok", "text/plain")

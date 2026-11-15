@@ -24,4 +24,4 @@ jobs:
       - run: pip install -r requirements.txt google-auth requests
       - run: python -m pytest -q
       - name: Shell scripts parse
-        run: bash -n deploy/install.sh && bash -n deploy/update.sh
+        run: bash -n deploy/install.sh && bash -n deploy/update.sh && bash -n deploy/set-cookie.sh

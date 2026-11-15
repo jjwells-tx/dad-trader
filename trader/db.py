@@ -67,8 +67,38 @@ CREATE TABLE IF NOT EXISTS tickets (
     fill_date TEXT
 );
 
+-- InvestorPlace newsletters: one snapshot of each service's portfolio page per day, and every alert post seen
+CREATE TABLE IF NOT EXISTS nl_picks (
+    snapshot     TEXT NOT NULL,     -- ISO date the page was read
+    service      TEXT NOT NULL,     -- growthinvestor | earlystageinvestor | frysinvestmentreport | innovationinvestor
+    section      TEXT NOT NULL,     -- bucket / basket heading on the page
+    ticker       TEXT NOT NULL,
+    company      TEXT,
+    grade        TEXT,
+    buy_date     TEXT,
+    buy_price    REAL,
+    recent_price REAL,
+    buy_below    REAL,              -- NULL when the page says N/A (no new buys)
+    gain_pct     REAL,
+    tags         TEXT,              -- JSON list: new | hold | sell | sell_partial:1/3 | top
+    notes        TEXT,
+    extra        TEXT,              -- JSON: stop_loss, position, buy_dips
+    tradable     INTEGER NOT NULL,  -- 0 for options and crypto
+    PRIMARY KEY (snapshot, service, section, ticker)
+);
+
+CREATE TABLE IF NOT EXISTS nl_alerts (
+    url        TEXT PRIMARY KEY,
+    service    TEXT NOT NULL,
+    date       TEXT NOT NULL,
+    ticker     TEXT NOT NULL,
+    action     TEXT NOT NULL,       -- buy | sell | sell_partial:1/2 | stop_loss
+    title      TEXT,
+    first_seen TEXT
+);
+
 CREATE TABLE IF NOT EXISTS meta (
-    key    TEXT PRIMARY KEY,   -- positions_source | positions_loaded
+    key    TEXT PRIMARY KEY,   -- positions_source | positions_loaded | newsletters_loaded | newsletters_error
     value  TEXT
 );
 """

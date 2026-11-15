@@ -59,6 +59,34 @@ came from and when.
 On the server: `bash deploy/install.sh --key service-account.json` stores the key in
 `/etc/dad-trader/` (mode 600) and `publish.sh` syncs before every refresh.
 
+## Newsletters (InvestorPlace)
+
+`python -m trader newsletters` reads the portfolio page and recent alerts of Dad's four services (Growth Investor,
+Early Stage Investor, Fry's Investment Report, Innovation Investor), keeps one snapshot per service per day, and
+adds a **Newsletters** section to the rung sheet:
+
+- **Sell signals on stocks Dad holds**: a SELL or partial-SELL tag, a sell alert in the last 30 days, or the
+  stock dropped off a service's portfolio since the previous snapshot. Hold positions are included.
+- **New and top picks Dad doesn't hold**: tagged NEW or TOP, newly added, or a buy alert, sorted with the ones
+  trading under their Buy Below first. Options (LEAPS) and crypto rows are skipped.
+- **What changed since the last refresh**: added, dropped, re-tagged, Buy Below moved.
+
+The pages need Dad's subscriber login, so it sends a Cookie header copied from a signed-in browser. It never
+stores his password. On the server:
+
+```bash
+bash /opt/dad-trader/deploy/install.sh        # once, so refreshes include newsletters
+bash /opt/dad-trader/deploy/set-cookie.sh     # paste the cookie; checks it, saves it, republishes
+```
+
+To copy the cookie: sign in at investorplace.com in Chrome, open a portfolio page, then DevTools (Cmd+Option+I)
+→ Network → reload → click the `portfolio/` request → Request Headers → copy the value of `cookie`. The login
+lasts about two weeks. When it expires, the rung sheet shows a yellow "last refreshed" warning and keeps the last
+data it read. Run `set-cookie.sh` again.
+
+Locally: save the cookie to `data/investorplace.cookie`, or point `--dir` at saved pages named
+`<service>-portfolio.html` / `<service>-alerts.html`.
+
 ## AI chat
 
 The rung sheet has an **Ask AI** button (bottom right) for questions like "why is AGX on the review list?" or
@@ -154,6 +182,7 @@ Keep the service account key out of the zip.
 | `trader/engine.py` | The rule: trade sizing, rung prices, act-now detection |
 | `trader/backtest.py` | Replays every historical trade and scores the engine against what Dad did |
 | `trader/report.py` | Rung sheet HTML + orders CSV |
+| `trader/newsletters.py` | InvestorPlace portfolios + alerts: parse, snapshot, diff, cross-reference with Dad's positions |
 | `trader/prices.py` | Price sources: sheet snapshot, CSV, Yahoo |
 
 ## What the pilot found (25 sheets, 1,864 trades)
@@ -178,7 +207,6 @@ Keep the service account key out of the zip.
 
 ## Not built yet
 
-Newsletter ingest (portfolio-page diff + alert parsing), tier-up/down recommendations, weekly add/drop review,
-fill entry / reconciliation, broker execution.
+Tier-up/down recommendations, weekly add/drop review, fill entry / reconciliation, broker execution.
 
 Dad's sheet exports, the database and generated output are financial data and are git-ignored.

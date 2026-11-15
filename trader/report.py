@@ -46,12 +46,51 @@ def positions_info(db_path="data/trader.db"):
     return ", ".join(x for x in (m.get("positions_source"), m.get("positions_loaded")) if x) or None
 
 
-def write_html(plans, path, as_of=None, rounding="nearest", positions=None):
+def newsletter_review(db_path="data/trader.db"):
+    """The newsletter section's data, or None before the first newsletter refresh."""
+    from . import newsletters
+    con = connect(db_path)
+    if not con.execute("SELECT 1 FROM nl_picks LIMIT 1").fetchone():
+        return None
+    return newsletters.review(con)
+
+
+def write_html(plans, path, as_of=None, rounding="nearest", positions=None, newsletters=None):
     with open(path, "w") as f:
-        f.write(render_html(plans, as_of, rounding, positions))
+        f.write(render_html(plans, as_of, rounding, positions, newsletters))
 
 
-def render_html(plans, as_of=None, rounding="nearest", positions=None):
+def _newsletter_section(nl):
+    if not nl:
+        return ""
+    e = html.escape
+    warn = ""
+    if nl.get("error") or nl.get("stale"):
+        warn = (f'<p class="warn">Newsletter data was last refreshed {e(nl["loaded"] or "never")}. '
+                f'{e(nl["error"] or "")} Save a fresh InvestorPlace cookie on the server to resume updates.</p>')
+    sell_rows = "".join(
+        f'<tr><td class="t">{e(s["ticker"])}</td><td>{e(", ".join(s["held_in"]))}</td>'
+        f'<td class="wrap">{"<br>".join(e(r) for r in s["reasons"])}</td></tr>' for s in nl["sells"])
+    pick_rows = "".join(
+        f'<tr><td class="t">{e(p["ticker"])}</td><td>{e(p["company"] or "")}</td>'
+        f'<td>{_px(p["price"]) if p["price"] else "—"}</td><td>{_px(p["buy_below"]) if p["buy_below"] else "N/A"}</td>'
+        f'<td class="{"buy" if p["under_buy_below"] else "dim"}">{"Under Buy Below" if p["under_buy_below"] else "Wait"}</td>'
+        f'<td class="wrap">{"<br>".join(e(w) for w in p["why"])}</td></tr>' for p in nl["new_picks"])
+    changes = "".join(
+        f'<li><b>{e(svc)}</b>: ' + "; ".join(f'{e(c["ticker"])} {e(c["detail"])}' for c in cs) + "</li>"
+        for svc, cs in nl["changes"].items())
+    return f"""
+<h2>Newsletters <span class="count">InvestorPlace, refreshed {e(nl["loaded"] or "never")}</span></h2>{warn}
+<h3>Sell signals on stocks Dad holds <span class="count">{len(nl["sells"])}</span></h3>
+<div class="scroll"><table><thead><tr><th>Ticker</th><th>Held in</th><th>Why</th></tr></thead>
+<tbody>{sell_rows or '<tr><td colspan="3" class="empty">None.</td></tr>'}</tbody></table></div>
+<h3>New and top picks Dad doesn't hold <span class="count">{len(nl["new_picks"])}</span></h3>
+<div class="scroll"><table><thead><tr><th>Ticker</th><th>Company</th><th>Price</th><th>Buy Below</th><th>Status</th><th>Why</th></tr></thead>
+<tbody>{pick_rows or '<tr><td colspan="6" class="empty">None.</td></tr>'}</tbody></table></div>
+{f'<details class="changes"><summary>What changed since the last refresh</summary><ul>{changes}</ul></details>' if changes else ""}"""
+
+
+def render_html(plans, as_of=None, rounding="nearest", positions=None, newsletters=None):
     as_of = as_of or date.today().isoformat()
     act = [p for p in plans if p.get("status") == "act_now"]
     review = [p for p in plans if p.get("status") in ("review", "no_price", "hold")]
@@ -114,6 +153,9 @@ tr:last-child td {{ border-bottom:0 }}
 .tag {{ font-size:11px; font-weight:700; color:var(--tag); border:1px solid var(--tag); border-radius:4px; padding:1px 5px; margin-left:6px; vertical-align:2px }}
 .note {{ color:var(--muted); font-size:14px; margin-top:28px; max-width:760px }}
 .empty {{ color:var(--muted); padding:14px 12px }}
+h3 {{ font-size:16px; margin:22px 0 8px }} td.wrap {{ white-space:normal; min-width:260px }}
+.warn {{ background:color-mix(in srgb, var(--tag) 14%, transparent); border:1px solid var(--tag); border-radius:8px; padding:10px 12px }}
+.changes {{ margin-top:14px; color:var(--muted) }} .changes li {{ margin:4px 0 }}
 @media print {{ body {{ background:#fff }} .scroll {{ border:0 }} }}
 </style></head><body><main>
 <h1>Rung Sheet — {as_of}</h1>
@@ -122,6 +164,7 @@ tr:last-child td {{ border-bottom:0 }}
 <h2>Act now <span class="count">{len(act)} positions already outside their band</span></h2>
 <div class="scroll"><table><thead><tr><th>Account</th><th>Ticker</th><th>Trade</th><th>Limit</th><th>Value</th><th>Basis</th><th>Drift</th></tr></thead>
 <tbody>{rows_act or '<tr><td colspan="7" class="empty">Nothing to do right now.</td></tr>'}</tbody></table></div>
+{_newsletter_section(newsletters)}
 {acct_sections}
 
 <h2>Needs review <span class="count">{len(review)}</span></h2>

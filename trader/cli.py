@@ -5,6 +5,7 @@
   python -m trader prices --csv quotes.csv | --yahoo        refresh prices
   python -m trader rungs [--rounding nearest|above]         write out/rung-sheet-<date>.html and out/orders-<date>.csv
   python -m trader backtest [--rounding ...] [--band N]     replay history; write out/backtest.md
+  python -m trader newsletters [--cookie-file F | --dir D] read the four InvestorPlace portfolios + alerts
   python -m trader serve [--port 8000]                      rung sheet + AI chat at http://localhost:8000 (needs GEMINI_API_KEY)
 """
 import argparse, os, sys
@@ -13,6 +14,7 @@ from . import seed as seed_mod, backtest, report, prices
 from .db import connect
 
 DEFAULT_KEY = os.environ.get("TRADER_SA_KEY", "data/service-account.json")
+DEFAULT_COOKIE = os.environ.get("INVESTORPLACE_COOKIE", "data/investorplace.cookie")
 
 
 def main(argv=None):
@@ -25,6 +27,9 @@ def main(argv=None):
     p = sub.add_parser("prices"); p.add_argument("--csv"); p.add_argument("--yahoo", action="store_true")
     r = sub.add_parser("rungs"); r.add_argument("--rounding", default="nearest", choices=["nearest", "above"]); r.add_argument("--levels", type=int, default=2)
     b = sub.add_parser("backtest"); b.add_argument("--rounding", default="nearest", choices=["nearest", "above"]); b.add_argument("--band", type=float)
+    n = sub.add_parser("newsletters"); n.add_argument("--cookie-file", default=DEFAULT_COOKIE,
+                                                       help="Cookie header saved from a signed-in browser (env INVESTORPLACE_COOKIE)")
+    n.add_argument("--dir", help="read saved pages instead: <service>-portfolio.html and <service>-alerts.html")
     v = sub.add_parser("serve"); v.add_argument("--host", default="127.0.0.1"); v.add_argument("--port", type=int, default=8000)
     v.add_argument("--rounding", default="nearest", choices=["nearest", "above"])
     a = ap.parse_args(argv)
@@ -71,11 +76,33 @@ def main(argv=None):
         plans = report.build_plan(a.db, a.levels, a.rounding)
         today = date.today().isoformat()
         h, c = f"out/rung-sheet-{today}.html", f"out/orders-{today}.csv"
-        report.write_html(plans, h, today, a.rounding, report.positions_info(a.db))
+        report.write_html(plans, h, today, a.rounding, report.positions_info(a.db), report.newsletter_review(a.db))
         report.write_orders_csv(plans, c)
         act = sum(p.get("status") == "act_now" for p in plans)
         rev = sum(p.get("status") in ("review", "no_price", "hold") for p in plans)
         print(f"{len(plans)} positions: {act} act now, {rev} need review. Wrote {h} and {c}")
+
+    elif a.cmd == "newsletters":
+        from . import newsletters as nl
+        con = connect(a.db)
+        try:
+            pages = nl.read_dir(a.dir) if a.dir else nl.fetch_all(nl.read_cookie(a.cookie_file))
+        except FileNotFoundError as e:
+            sys.exit(f"Newsletters skipped: {e.filename} not found")
+        except nl.LoginExpired as e:
+            con.execute("INSERT OR REPLACE INTO meta VALUES ('newsletters_error', ?)", (f"{date.today()}: {e}",)); con.commit()
+            sys.exit(f"Newsletters not refreshed: {e}. Save a fresh cookie to {a.cookie_file}.")
+        for svc, (port, alerts) in pages.items():
+            picks = nl.parse_portfolio(port, svc) if port else []
+            al = nl.parse_alerts(alerts, svc) if alerts else []
+            if port and not picks:
+                print(f"  WARN {nl.SERVICES[svc]}: no portfolio table found — page layout may have changed")
+                continue
+            nl.store(con, svc, picks, al)
+            print(f"  {nl.SERVICES[svc]}: {len(picks)} picks ({sum(not p['tradable'] for p in picks)} not tradable), {len(al)} alerts")
+            for c in nl.changes(con, svc):
+                print(f"    {c['ticker']}: {c['detail']}")
+        con.execute("DELETE FROM meta WHERE key='newsletters_error'"); con.commit()
 
     elif a.cmd == "backtest":
         per, tot = backtest.summarize(backtest.run(a.db, a.rounding, a.band))

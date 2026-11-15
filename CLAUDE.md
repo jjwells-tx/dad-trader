@@ -72,6 +72,19 @@ Central: Google Sheets sync (if `/etc/dad-trader/service-account.json` exists), 
 - The service account key is a secret: git-ignored locally, `/etc/dad-trader/` (600) on the server, never in
   the zip or `/opt`.
 
+## Newsletters
+
+- `trader/newsletters.py`: one parser for all four InvestorPlace services (same table layout). Status tags live in
+  the symbol cell; element boundaries inside a cell are read as spaces so `<a>CRS</a><span>SELL</span>` isn't
+  "CRSSELL". Buy Below "N/A" means no new buys (stored NULL). Options and crypto rows are `tradable=0`.
+- Fetch sends the Cookie header from `/etc/dad-trader/investorplace.cookie` (server) or `data/investorplace.cookie`.
+  A redirect to `/ipa-login/` or a page without the logout link raises `LoginExpired`; the CLI records it in
+  `meta.newsletters_error` and the rung sheet shows a warning. Never store Dad's password.
+- `nl_picks` keeps one snapshot per service per day (re-running the same day replaces it); `changes()` diffs the
+  latest two. `seed` does not wipe the `nl_*` tables.
+- Test fixtures are hand-written to the pages' structure with made-up tickers; don't commit real page HTML (it's
+  paid subscriber content).
+
 ## Open questions for Dad
 
 1. Cheap stocks (ACHR, ENVX, AUR): how does he pick share counts when selling into a bounce? He oversells
@@ -84,7 +97,7 @@ Central: Google Sheets sync (if `/etc/dad-trader/service-account.json` exists), 
 ## Roadmap
 
 1. ~~Read Dad's Google Sheets directly (service account) instead of CSV exports~~ — done (`trader sync`).
-2. Newsletter ingest: diff the four InvestorPlace portfolio pages (Growth Investor, Early Stage Investor,
-   Fry's Investment Report, Innovation Investor) and parse alert posts into new/hold/sell signals.
+2. ~~Newsletter ingest~~ — done (`trader newsletters`). Next: alert e-mails as a second source, so a lapsed
+   cookie doesn't stall sell alerts.
 3. Tier up/down recommendations; weekly add/drop review.
 4. Fill entry and reconciliation; tune rung spacing per position against history.

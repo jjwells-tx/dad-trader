@@ -78,7 +78,25 @@ def build_context(db_path="data/trader.db"):
                        + (f" @ {n['price']}" if n.get("price") else "") for n in json.loads(s["newsletters"] or "[]"))
         lines.append(f"{t} | {s['grade'] or '?'} | {s['zacks'] or '?'} | {s['buy_below'] or '?'} | {s['high_52w'] or '?'} | "
                      f"{s['target_1y'] or '?'} | {nl or '?'}")
+    lines += newsletter_context(db_path)
     return "\n".join(lines)
+
+
+def newsletter_context(db_path):
+    """The InvestorPlace section of the rung sheet, as text for the model."""
+    from .report import newsletter_review
+    r = newsletter_review(db_path)
+    if not r:
+        return ["", "NEWSLETTERS: not loaded yet."]
+    out = ["", f"INVESTORPLACE NEWSLETTERS (refreshed {r['loaded']}" + (", STALE" if r["stale"] or r["error"] else "") + ")",
+           "Sell signals on stocks Dad holds:"]
+    out += [f"  {s['ticker']} (held in {', '.join(s['held_in'])}): {'; '.join(s['reasons'])}" for s in r["sells"]] or ["  none"]
+    out.append("New/top picks Dad doesn't hold (price vs Buy Below):")
+    out += [f"  {p['ticker']} {p['company'] or ''}: {p['price'] or '?'} vs {p['buy_below'] or 'N/A'}"
+            f" ({'under' if p['under_buy_below'] else 'above'}) — {'; '.join(p['why'])}" for p in r["new_picks"]] or ["  none"]
+    out.append("Alerts in the last 30 days:")
+    out += [f"  {a['date']} {a['service']}: {a['title']}" for a in r["alerts"]] or ["  none"]
+    return out
 
 
 def clean_history(messages):

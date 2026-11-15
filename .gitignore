@@ -12,3 +12,4 @@ gemini.env
 .venv/
 bot.sh
 *.env
+*.cookie
